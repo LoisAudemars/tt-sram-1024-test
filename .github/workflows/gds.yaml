@@ -25,6 +25,9 @@ jobs:
     steps:
       - name: Run Tiny Tapeout Precheck
         uses: TinyTapeout/tt-gds-action/precheck@ttihp26a
+        with:
+          tools-repo: LoisAudemars/tt-support-tools
+          tools-ref: main
 
   gl_test:
     needs: gds
