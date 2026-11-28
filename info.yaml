@@ -18,6 +18,7 @@ project:
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
     - "project.v"
+    - "poem.v"
     - "cpu_core.v"
     - "control_unit.v"
     - "alu_and_regs.v"

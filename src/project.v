@@ -64,8 +64,21 @@ module tt_um_loisaudemars_8bit_cpu (
     end
   end
 
-  assign uo_out = running ? (ui_in[0] ? {5'b0, flag_c, flag_z, halt} : acc)
-                          : sram_rdata;
+  // ---- Hymn UART: free-running from reset, independent of the CPU ----
+  wire hymne_tx_out;
+
+  hymne_tx #(.CLK_DIV(434)) hymne (       // adapt CLK_DIV to your clock
+      .clk(clk),
+      .rst_n(rst_n),
+      .tx(hymne_tx_out)
+  );
+
+  // Original output mux, now only used for bits [6:0]
+  wire [7:0] uo_core = running ? (ui_in[0] ? {5'b0, flag_c, flag_z, halt} : acc)
+                               : sram_rdata;
+
+  // uo_out[7] is dedicated to the hymn UART TX
+  assign uo_out = {hymne_tx_out, uo_core[6:0]};
 
   uart_loader program_loader (
       .clk(clk),
