@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AETHERFORGE — Genesis Compiler</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⬢</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#03050c; --panel:rgba(8,14,30,.72); --line:rgba(34,240,255,.16); --ink:#dff6ff; --dim:#6b86a6;
+  --cu:#ff2bd6; --amber:#22f0ff; --phos:#b6ff3b; --err:#ff4d6d; --blue:#8b5cff;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+  --disp:'Orbitron','Eurostile','Arial Black',sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--mono);font-size:13px}
+body{min-height:100vh;overflow-x:hidden;
+  background:radial-gradient(1000px 600px at 80% -10%,rgba(255,43,214,.16),transparent 60%),radial-gradient(900px 600px at 0% 10%,rgba(34,240,255,.13),transparent 60%),var(--bg)}
+body::before{content:"";position:fixed;left:-50%;right:-50%;bottom:-10%;height:60vh;z-index:-1;
+  background:repeating-linear-gradient(90deg,rgba(34,240,255,.22) 0 1px,transparent 1px 60px),repeating-linear-gradient(0deg,rgba(255,43,214,.2) 0 1px,transparent 1px 60px);
+  transform:perspective(500px) rotateX(62deg);transform-origin:50% 100%;animation:flow 3s linear infinite;
+  -webkit-mask-image:linear-gradient(to top,#000,transparent 85%);mask-image:linear-gradient(to top,#000,transparent 85%)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;opacity:.35;background:repeating-linear-gradient(0deg,rgba(0,0,0,.35) 0 1px,transparent 1px 3px)}
+@keyframes flow{to{background-position:0 0,0 60px}}
+header{padding:38px 36px 22px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:26px}
+.kicker{font-size:11px;letter-spacing:.3em;color:var(--amber);margin-bottom:12px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--phos);box-shadow:0 0 12px var(--phos);margin-right:10px;animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+h1{font-family:var(--disp);font-weight:900;font-size:clamp(40px,8.4vw,116px);line-height:.9;margin:0;letter-spacing:.02em;text-transform:uppercase;position:relative;
+  background:linear-gradient(100deg,#fff 0%,var(--amber) 35%,var(--cu) 75%,var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 0 22px rgba(34,240,255,.35))}
+h1 span{display:block;font-size:.34em;letter-spacing:.62em;margin-bottom:.25em;font-weight:500;opacity:.9}
+h1::after{content:attr(data-t);position:absolute;left:0;bottom:0;background:inherit;-webkit-background-clip:text;background-clip:text;color:transparent;mix-blend-mode:screen;
+  clip-path:inset(0 0 100% 0);animation:glitch 6s infinite;transform:translateX(3px)}
+@keyframes glitch{0%,92%,100%{clip-path:inset(0 0 100% 0)}93%{clip-path:inset(20% 0 55% 0)}95%{clip-path:inset(60% 0 15% 0)}97%{clip-path:inset(35% 0 40% 0)}}
+.sub{max-width:420px;color:var(--dim);line-height:1.7;margin:16px 0 0}
+.sub b{color:var(--ink);font-weight:500}
+.hud{display:grid;grid-template-columns:repeat(4,auto);gap:1px;background:var(--line);border:1px solid var(--line)}
+.hud div{background:rgba(4,8,20,.85);padding:10px 18px}
+.hud small{display:block;color:var(--dim);font-size:9px;letter-spacing:.25em}
+.hud b{font:700 18px var(--disp);color:var(--amber);text-shadow:0 0 12px rgba(34,240,255,.6)}
+.hud b.bad{color:var(--err);text-shadow:0 0 12px var(--err)} .hud b.good{color:var(--phos);text-shadow:0 0 12px var(--phos)}
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;padding:10px 36px 50px}
+@media(max-width:980px){main{grid-template-columns:1fr;padding:12px}header{padding:24px 14px 12px}.hud{grid-template-columns:repeat(2,1fr)}}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);position:relative;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 0 40px rgba(34,240,255,.05),inset 0 0 40px rgba(34,240,255,.03)}
+.card::before,.card::after{content:"";position:absolute;width:16px;height:16px;pointer-events:none;border:2px solid var(--amber);filter:drop-shadow(0 0 5px var(--amber))}
+.card::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+.card::after{bottom:-2px;right:-2px;border-left:0;border-top:0;border-color:var(--cu);filter:drop-shadow(0 0 5px var(--cu))}
+.card>h2{margin:0;padding:11px 16px;border-bottom:1px solid var(--line);font:700 11px var(--disp);letter-spacing:.28em;text-transform:uppercase;color:var(--amber);display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(90deg,rgba(34,240,255,.1),transparent)}
+.card>h2 i{font:400 10px var(--mono);font-style:normal;color:var(--cu);letter-spacing:.12em}
+.ed{display:flex;height:410px}
+#gut{width:46px;padding:12px 8px 12px 0;text-align:right;color:#2c4560;line-height:20px;overflow:hidden;white-space:pre;border-right:1px solid var(--line);user-select:none;font-size:12px}
+#gut .e{color:var(--err);font-weight:700;text-shadow:0 0 8px var(--err)}
+#src{flex:1;background:transparent;color:#e8fbff;border:0;outline:0;resize:none;padding:12px 14px;font:13px/20px var(--mono);tab-size:8;white-space:pre;overflow:auto;caret-color:var(--cu)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-top:1px solid var(--line);align-items:center}
+.chip,button,select{font:500 12px var(--mono);color:var(--ink);background:rgba(34,240,255,.05);border:1px solid var(--line);padding:6px 10px;cursor:pointer;transition:.18s;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px))}
+select option{background:#050a18}
+.chip:hover,button:hover,select:hover{border-color:var(--amber);color:#fff;background:rgba(34,240,255,.16);box-shadow:0 0 16px rgba(34,240,255,.35)}
+.chip b{color:var(--cu);margin-right:6px;font-weight:700}
+.spacer{flex:1}
+#status{padding:10px 16px;border-top:1px solid var(--line);font-size:12px;min-height:40px}
+#status .ok{color:var(--phos);text-shadow:0 0 10px rgba(182,255,59,.5)} #status .er{color:var(--err);display:block} #status .wn{color:#ffd166;display:block}
+.die{padding:16px;display:flex;gap:16px;flex-wrap:wrap}
+#map{display:grid;grid-template-columns:repeat(32,1fr);gap:1px;flex:1 1 300px;min-width:260px;padding:6px;background:#02040a;border:1px solid var(--line);position:relative;overflow:hidden}
+#map::after{content:"";position:absolute;left:0;right:0;height:30%;top:-30%;pointer-events:none;background:linear-gradient(to bottom,transparent,rgba(34,240,255,.25),transparent)}
+#map.sw::after{animation:sweep .9s ease-out}
+@keyframes sweep{to{top:110%}}
+#map i{aspect-ratio:1;background:#0a1224;display:block;transition:background .3s}
+#map i.o{background:var(--cu);box-shadow:0 0 8px var(--cu)}
+#map i.a{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+#map i.d{background:var(--blue);box-shadow:0 0 8px var(--blue)}
+#map i.g{outline:1px solid var(--phos);outline-offset:-1px}
+.legend{display:flex;flex-direction:column;gap:8px;color:var(--dim);font-size:11px;min-width:130px}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:8px;background:var(--c);vertical-align:-1px;box-shadow:0 0 6px var(--c)}
+.big{font:900 40px/1 var(--disp);color:var(--amber);text-shadow:0 0 18px rgba(34,240,255,.6)} .big small{font:11px var(--mono);color:var(--dim);margin-left:6px;text-shadow:none;display:block;margin-top:4px}
+.list{max-height:320px;overflow:auto}
+table{border-collapse:collapse;width:100%}
+td,th{padding:4px 16px;text-align:left;white-space:nowrap;font-weight:400}
+th{position:sticky;top:0;background:#060c1c;color:var(--dim);font-size:10px;letter-spacing:.2em;border-bottom:1px solid var(--line)}
+tr:hover td{background:rgba(34,240,255,.07)}
+td.ad{color:var(--dim)} td.by{color:var(--amber)} td.by b{color:var(--cu);font-weight:700;text-shadow:0 0 8px var(--cu)} td.tx{color:#9ab6cf;width:100%}
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:16px}
+.dl button{text-align:left;padding:12px;line-height:1.4}
+.dl button.main{grid-column:1/-1;background:linear-gradient(100deg,var(--amber),var(--cu));color:#050510;border:0;font:900 14px var(--disp);letter-spacing:.14em;padding:20px;position:relative;animation:pulse 2.6s infinite;text-transform:uppercase}
+.dl button.main:hover{color:#000;filter:brightness(1.2);box-shadow:0 0 40px rgba(255,43,214,.7)}
+.dl button.main small{color:#1a0b2e;font:500 11px var(--mono);letter-spacing:.04em;text-transform:none;margin-top:4px}
+@keyframes pulse{50%{box-shadow:0 0 34px rgba(34,240,255,.55)}}
+.dl small{display:block;color:var(--dim);font-weight:400;font-size:11px}
+.opt{padding:0 16px 16px;color:var(--dim);display:flex;gap:8px;align-items:center}
+.opt input{accent-color:var(--cu)}
+.isa{padding:8px 16px 14px;display:grid;grid-template-columns:auto auto 1fr;gap:3px 16px;font-size:12px}
+.isa .h{color:var(--cu);font-weight:700}.isa .o{color:var(--amber)}.isa .x{color:var(--dim)}
+.binary{margin:0;padding:14px 16px;min-height:64px;max-height:220px;overflow:auto;color:var(--amber);font:12px/1.7 var(--mono)}
+.sim-body{padding:16px;display:grid;gap:15px}
+.sim-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+.sim-form label,.memory-probe label{display:grid;gap:5px;color:var(--dim);font-size:11px}
+.sim-form input,.memory-probe input{width: 95px;color:var(--ink);background:var(--bg);border:1px solid var(--line);padding:7px;font:12px var(--mono)}
+#run-sim{background:var(--amber);color:var(--bg);font-weight:700;padding:8px 14px}
+#run-sim:disabled{opacity:.45;cursor:default}
+#sim-status{margin:0;color:var(--dim);overflow-wrap:anywhere}
+#sim-status[data-state="error"]{color:var(--err)}
+#sim-status[data-state="done"]{color:var(--phos)}
+.sim-state{display:grid;gap:14px}
+.sim-state[hidden]{display:none}
+.registers{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:1px;margin:0;background:var(--line)}
+.registers div{background:var(--bg);padding:8px}
+.registers dt{color:var(--dim);font-size:10px}
+.registers dd{margin:4px 0 0;color:var(--amber);font-size:15px}
+.pin-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;text-align:center}
+.pin-grid span{display:grid;justify-items:center;gap:4px;color:var(--dim);font-size:10px}
+.pin-grid b{width:12px;height:12px;border-radius:50%;background:#2c4560}
+.pin-grid [data-level="1"] b{background:var(--phos);box-shadow:0 0 8px var(--phos)}
+.pin-grid [data-level="1"][data-direction="in"] b{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+#gpio-trace{display:block;width:100%;height:232px;background:#080e1e;border:1px solid var(--line)}
+.memory-probe{display:flex;align-items:end;gap:12px}
+.memory-probe output{color:var(--amber);padding-bottom:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="kicker"><span class="dot"></span>CORE ONLINE · 8-BIT · 1 KiB SRAM</div>
+    <h1 data-t="AETHERFORGE"><span>Genesis Compiler</span>AetherForge</h1>
+    <p class="sub"><b>Neural-grade assembler for tt_um_loisaudemars_8bit_cpu.</b> Write mnemonics, watch them crystallise into silicon memory, then download the exact bytes to load at <b>0x000</b>.</p>
+  </div>
+  <div class="hud">
+    <div><small>BYTES</small><b id="hb">0</b></div>
+    <div><small>LINK</small><b id="hs">—</b></div>
+    <div><small>ENTRY</small><b>0x000</b></div>
+    <div><small>SRAM</small><b>1024</b></div>
+  </div>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <h2><span>Source <i>.asm</i></span>
+        <select id="ex" aria-label="Example programs"><option value="0">Example: GPIO blink</option><option value="1">Example: countdown</option><option value="2">Example: add &amp; store</option></select></h2>
+      <div class="ed"><div id="gut"></div><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+      <div class="bar" id="chips"></div>
+      <div id="status"></div>
+    </section>
+    <section class="card">
+      <h2><span>Instruction set</span><i>8 opcodes</i></h2>
+      <div class="isa">
+        <span class="h">LDI #n</span><span class="o">10 nn</span><span class="x">ACC ← n</span>
+        <span class="h">ADDI #n</span><span class="o">11 nn</span><span class="x">ACC ← ACC + n</span>
+        <span class="h">SUBI #n</span><span class="o">14 nn</span><span class="x">ACC ← ACC − n</span>
+        <span class="h">STA addr</span><span class="o">12 lo hi</span><span class="x">mem[addr] ← ACC</span>
+        <span class="h">LDA addr</span><span class="o">13 lo hi</span><span class="x">ACC ← mem[addr]</span>
+        <span class="h">JMP addr</span><span class="o">15 lo hi</span><span class="x">PC ← addr</span>
+        <span class="h">JZ addr</span><span class="o">16 lo hi</span><span class="x">if Z: PC ← addr</span>
+        <span class="h">HLT</span><span class="o">FF</span><span class="x">stop</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card">
+      <h2><span>Machine code</span><i>Binary · address at left</i></h2>
+      <pre id="binary" class="binary" aria-label="Assembled binary"></pre>
+    </section>
+
+    <section class="card">
+      <h2><span>RTL simulation</span><i>50 MHz · UART load</i></h2>
+      <div class="sim-body">
+        <form id="sim-form" class="sim-form">
+          <label>Cycle limit <input id="cycles" type="number" min="1" max="100000" value="256" required></label>
+          <label>GPIO input (hex) <input id="gpio-input" value="00" pattern="(0[xX])?[0-9A-Fa-f]{1,2}" required></label>
+          <button id="run-sim" type="submit">Run simulation</button>
+        </form>
+        <p id="sim-status" role="status">Ready</p>
+        <div id="sim-state" class="sim-state" hidden>
+          <dl id="registers" class="registers" aria-label="CPU and GPIO state"></dl>
+          <div id="gpio-pins" class="pin-grid" aria-label="GPIO pin levels"></div>
+          <canvas id="gpio-trace" width="720" height="232" aria-label="Eight GPIO waveforms in CPU clock cycles"></canvas>
+          <div class="memory-probe">
+            <label>SRAM address (hex) <input id="memory-address" value="080" maxlength="5"></label>
+            <output id="memory-value" for="memory-address"></output>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span>Silicon map · 1024 B</span><i id="gpioNote">GPIO @ 0F0 / 0F1</i></h2>
+      <div class="die">
+        <div id="map"></div>
+        <div class="legend">
+          <div class="big" id="size">0<small>bytes</small></div>
+          <span style="--c:var(--cu)">opcode</span>
+          <span style="--c:var(--amber)">operand</span>
+          <span style="--c:var(--blue)">.byte data</span>
+          <span style="--c:#101915">empty</span>
+          <span style="--c:transparent;box-shadow:none"><u style="text-decoration:none;border:1px solid var(--phos);display:inline-block;width:9px;height:9px;margin:0 8px 0 -17px;vertical-align:-1px"></u>GPIO-mapped</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span>Download</span><i id="dlinfo">—</i></h2>
+      <div class="dl">
+        <button class="main" id="d-bin">⬇ Ignite · program.bin<small>Raw bytes, ready to load from address 0</small></button>
+        <button id="d-hex">program.hex<small>Intel HEX</small></button>
+        <button id="d-mem">program.mem<small>One byte per line · $readmemh</small></button>
+        <button id="d-c">program.h<small>C / Arduino byte array</small></button>
+        <button id="d-asm">program.asm<small>Save the source</small></button>
+      </div>
+      <label class="opt"><input type="checkbox" id="pad"> Pad .bin / .hex / .mem to the full 1024 bytes</label>
+    </section>
+
+    <section class="card">
+      <h2><span>Listing</span><i id="count">0 lines</i></h2>
+      <div class="list"><table><thead><tr><th>ADDR</th><th>BYTES</th><th>SOURCE</th></tr></thead><tbody id="lst"></tbody></table></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const EXAMPLES=[
+`; Blink all 8 GPIO pins
+.equ GPIO_DATA 0xF0
+.equ GPIO_DIR  0xF1
+
+        LDI  0xFF
+        STA  GPIO_DIR     ; all pins as outputs
+loop:   LDI  0xAA
+        STA  GPIO_DATA
+        LDI  0x55
+        STA  GPIO_DATA
+        JMP  loop
+`,
+`; Count 5 down to 0, storing each value
+        LDI  5
+again:  SUBI 1
+        STA  0x20
+        JZ   done
+        JMP  again
+done:   HLT
+`,
+`; 40 + 2 → mem[0x80]
+        LDI  40
+        ADDI 2
+        STA  0x80
+        LDA  0x80
+        HLT
+`];
+const OPS={LDI:[0x10,'i'],ADDI:[0x11,'i'],STA:[0x12,'a'],LDA:[0x13,'a'],SUBI:[0x14,'i'],JMP:[0x15,'a'],JZ:[0x16,'a'],HLT:[0xFF,'n']};
+const SIZE=1024, GPIO=[0xF0,0xF1];
+const $=id=>document.getElementById(id);
+const hex=(n,w=2)=>n.toString(16).toUpperCase().padStart(w,'0');
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+function num(t){
+  t=t.trim().replace(/^#/,'');
+  if(/^0x[0-9a-f]+$/i.test(t))return parseInt(t.slice(2),16);
+  if(/^\$[0-9a-f]+$/i.test(t))return parseInt(t.slice(1),16);
+  if(/^0b[01]+$/i.test(t))return parseInt(t.slice(2),2);
+  if(/^\d+$/.test(t))return parseInt(t,10);
+  if(/^'.'$/.test(t))return t.charCodeAt(1);
+  return null;
+}
+function evalExpr(s,sym,pass,ln,errs){
+  let total=0,m,re=/([+-]?)\s*([^+-]+)/g,any=false;
+  while((m=re.exec(s))){
+    any=true;let t=m[2].trim(),v=num(t);
+    if(v===null){
+      if(t in sym)v=sym[t];
+      else{ if(pass===2)errs.push({ln,msg:`Unknown symbol “${t}”`}); v=0; }
+    }
+    total+=(m[1]==='-'?-v:v);
+  }
+  if(!any)errs.push({ln,msg:'Missing operand'});
+  return total;
+}
+function assemble(src){
+  const lines=src.split('\n'),sym=Object.create(null),errs=[],warns=[],duplicateLabels=[];let mem,kind,list;
+  for(const pass of [1,2]){
+    mem=new Array(SIZE).fill(null);kind=new Array(SIZE).fill(null);list=[];
+    if(pass===2)errs.length=0;
+    let pc=0;
+    lines.forEach((raw,i)=>{
+      const ln=i+1;let t=raw.replace(/(;|\/\/).*$/,'').trim(),m;
+      while((m=t.match(/^([A-Za-z_]\w*):\s*(.*)$/))){
+        if(pass===1){ if(m[1] in sym)duplicateLabels.push({ln,msg:`Duplicate label “${m[1]}”`}); sym[m[1]]=pc; }
+        t=m[2];
+      }
+      if(!t){ if(raw.trim())list.push({ln,addr:null,bytes:[],text:raw.trim()}); return; }
+      const emit=(bytes,kinds)=>{
+        list.push({ln,addr:pc,bytes,text:raw.trim(),kinds});
+        if(pass===2&&pc+bytes.length>SIZE)errs.push({ln,msg:'Bytes extend beyond 0x3FF'});
+        bytes.forEach((b,k)=>{
+          if(pc<SIZE){
+            if(mem[pc]!==null&&pass===2)warns.push({ln,msg:`Overlaps bytes already placed at 0x${hex(pc,3)}`});
+            mem[pc]=b&255;kind[pc]=kinds[k];
+          }
+          pc++;
+        });
+      };
+      if((m=t.match(/^\.equ\s+([A-Za-z_]\w*)\s*[,=]?\s*(.+)$/i)||t.match(/^([A-Za-z_]\w*)\s*=\s*(.+)$/))){
+        sym[m[1]]=evalExpr(m[2],sym,pass,ln,errs);list.push({ln,addr:null,bytes:[],text:raw.trim()});return;}
+      if((m=t.match(/^\.org\s+(.+)$/i))){ const a=evalExpr(m[1],sym,pass,ln,errs);
+        if(a<0||a>=SIZE)errs.push({ln,msg:'.org outside 0–0x3FF'});else pc=a;
+        list.push({ln,addr:null,bytes:[],text:raw.trim()});return;}
+      if((m=t.match(/^\.(?:byte|db)\s+(.+)$/i))){
+        const b=m[1].split(',').map(x=>evalExpr(x,sym,pass,ln,errs));
+        b.forEach(v=>{ if(pass===2&&(v<-128||v>255))errs.push({ln,msg:`Value ${v} doesn't fit in 8 bits`}); });
+        emit(b,b.map(()=>'d'));return;}
+      m=t.match(/^(\w+)\s*(.*)$/);
+      if(!m){errs.push({ln,msg:'Expected an instruction or directive'});return;}
+      const mn=m[1].toUpperCase(),op=OPS[mn];
+      if(!op){errs.push({ln,msg:`Unknown instruction “${m[1]}”`});return;}
+      const arg=m[2].trim();
+      if(op[1]==='n'){ if(arg)errs.push({ln,msg:`${mn} takes no operand`}); emit([op[0]],['o']); }
+      else{
+        const v=evalExpr(arg,sym,pass,ln,errs);
+        if(op[1]==='i'){
+          if(pass===2&&(v<-128||v>255))errs.push({ln,msg:`Immediate ${v} doesn't fit in 8 bits`});
+          emit([op[0],v],['o','a']);
+        }else{
+          if(pass===2&&(v<0||v>=SIZE))errs.push({ln,msg:`Address ${v} is outside 0–0x3FF (10-bit bus)`});
+          const a=v&0x3FF;
+          if(pass===2&&op[0]<=0x13&&op[0]>=0x12&&GPIO.includes(a))warns.push({ln,msg:`0x${hex(a,3)} is GPIO-mapped: the CPU reads/writes the pins, not SRAM`});
+          emit([op[0],a&255,a>>8],['o','a','a']);
+        }
+      }
+    });
+  }
+  let last=-1,first=-1;
+  mem.forEach((b,i)=>{if(b!==null){last=i;if(first<0)first=i;}});
+  if(first>0)warns.push({ln:0,msg:`First byte is at 0x${hex(first,3)} — the CPU starts fetching at 0x000`});
+  GPIO.forEach(a=>{ if(mem[a]!==null)warns.push({ln:0,msg:`Program bytes sit on GPIO address 0x${hex(a,3)} (fine for fetch, but LDA/STA there hit the pins)`}); });
+  return {mem,kind,list,errs:[...duplicateLabels,...errs],warns,last,count:mem.filter(b=>b!==null).length};
+}
+
+/* ---------- UI ---------- */
+const src=$('src'),map=$('map');
+for(let i=0;i<SIZE;i++){const c=document.createElement('i');if(GPIO.includes(i))c.className='g';map.appendChild(c);}
+const cells=map.children;
+let R=null, simulation=null, running=false, revision=0;
+function bytesOut(){
+  const n=$('pad').checked?SIZE:Math.max(R.last+1,0);
+  return Uint8Array.from({length:n},(_,i)=>R.mem[i]??0);
+}
+function render(){
+  revision++;
+  if(simulation){
+    simulation=null;
+    $('sim-state').hidden=true;
+    simStatus('Source changed. Run simulation to update results.');
+  }
+  R=assemble(src.value);
+  const binary=bytesOut();
+  const rows=[];
+  if(!R.errs.length){
+    for(let i=0;i<binary.length;i+=6){
+      rows.push(hex(i,3)+'  '+Array.from(binary.slice(i,i+6),byte=>byte.toString(2).padStart(8,'0')).join(' '));
+    }
+  }
+  $('binary').textContent=R.errs.length?'Fix assembly errors to see the binary.':rows.join('\n')||'No bytes assembled.';
+  $('run-sim').disabled=running||R.errs.length>0||R.count===0;
+  // map
+  for(let i=0;i<SIZE;i++){
+    const k=R.kind[i];cells[i].className=(k?({o:'o',a:'a',d:'d'}[k]):'')+(GPIO.includes(i)?' g':'');
+    cells[i].title=`0x${hex(i,3)}${R.mem[i]!==null?' = '+hex(R.mem[i]):''}`;
+  }
+  $('size').innerHTML=`${R.count}<small>bytes · ${(R.count/SIZE*100).toFixed(1)}%</small>`;
+  // listing
+  $('lst').innerHTML=R.list.map(r=>{
+    const by=r.bytes.map((b,i)=>`${i===0&&r.kinds&&r.kinds[0]==='o'?'<b>'+hex(b)+'</b>':hex(b)}`).join(' ');
+    return `<tr><td class="ad">${r.addr===null?'':hex(r.addr,3)}</td><td class="by">${by}</td><td class="tx">${esc(r.text)}</td></tr>`;
+  }).join('');
+  $('count').textContent=`${R.list.filter(r=>r.bytes.length).length} instructions`;
+  // gutter + status
+  const bad=new Set(R.errs.map(e=>e.ln)),n=src.value.split('\n').length;
+  $('gut').innerHTML=Array.from({length:n},(_,i)=>bad.has(i+1)?`<span class="e">${i+1}</span>`:i+1).join('\n');
+  const L=e=>e.ln?`line ${e.ln}: `:'';
+  $('status').innerHTML=(R.errs.length?R.errs.map(e=>`<span class="er">✕ ${L(e)}${esc(e.msg)}</span>`).join(''):`<span class="ok">✓ Assembled — ${R.last+1} bytes, 0x000 → 0x${hex(Math.max(R.last,0),3)}</span>`)+
+    R.warns.map(e=>`<span class="wn">⚠ ${L(e)}${esc(e.msg)}</span>`).join('');
+  $('hb').textContent=R.count;$('hs').textContent=R.errs.length?'FAULT':'LOCKED';$('hs').className=R.errs.length?'bad':'good';
+  map.classList.remove('sw');void map.offsetWidth;map.classList.add('sw');
+  $('dlinfo').textContent=R.errs.length?'fix errors first':`${bytesOut().length} bytes`;
+  document.querySelectorAll('.dl button').forEach(b=>b.disabled=R.errs.length>0&&b.id!=='d-asm');
+  document.querySelectorAll('.dl button:disabled').forEach(b=>b.style.opacity=.4);
+  document.querySelectorAll('.dl button:not(:disabled)').forEach(b=>b.style.opacity=1);
+}
+
+function simStatus(message,state=''){
+  $('sim-status').textContent=message;
+  $('sim-status').dataset.state=state;
+}
+function formatValue(value,width=2){
+  return value===null?'X':'0x'+hex(value,width);
+}
+function showMemory(){
+  if(!simulation)return;
+  const raw=$('memory-address').value.trim();
+  const address=/^(0x)?[\da-f]{1,3}$/i.test(raw)?parseInt(raw,16):-1;
+  $('memory-value').textContent=address<0||address>=SIZE
+    ? 'Address must be 0x000–0x3FF'
+    : formatValue(simulation.memory[address]);
+}
+function drawGpio({cycles,trace,inputs}){
+  const canvas=$('gpio-trace'),width=canvas.clientWidth,height=canvas.clientHeight;
+  if(!width)return;
+  const scale=window.devicePixelRatio||1;
+  canvas.width=Math.round(width*scale);
+  canvas.height=Math.round(height*scale);
+  const ctx=canvas.getContext('2d');
+  ctx.scale(scale,scale);
+  const left=42,right=width-14,bottom=height-22;
+  const x=cycle=>left+(right-left)*cycle/Math.max(cycles,1);
+  ctx.font='12px monospace';
+  ctx.textBaseline='middle';
+  ctx.textAlign='left';
+  for(let bit=7;bit>=0;bit--){
+    const row=7-bit,mid=13+row*25,mask=1<<bit;
+    ctx.fillStyle='#9ab6cf';
+    ctx.fillText('IO'+bit,6,mid);
+    ctx.fillStyle='#24324b';
+    ctx.fillRect(left,mid,right-left,1);
+    let prevY=null;
+    trace.forEach(([cycle,output,direction],index)=>{
+      const isOutput=direction!==null&&(direction&mask)!==0;
+      const level=isOutput?output:inputs;
+      const y=level===null||direction===null?mid:mid+(level&mask?-7:7);
+      const start=x(cycle),end=x(trace[index+1]?.[0]??cycles);
+      ctx.strokeStyle=isOutput?'#b6ff3b':'#22f0ff';
+      ctx.setLineDash(isOutput?[]:[3,3]);
+      ctx.beginPath();
+      ctx.moveTo(start,prevY??y);
+      ctx.lineTo(start,y);
+      ctx.lineTo(end,y);
+      ctx.stroke();
+      prevY=y;
+    });
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle='#9ab6cf';
+  ctx.fillText('0',left,bottom);
+  ctx.textAlign='right';
+  ctx.fillText(cycles+' cycles',right,bottom);
+}
+function showSimulation(result,inputs){
+  simulation={...result,inputs};
+  const registers=[
+    ['PC',formatValue(result.pc,3)],['ACC',formatValue(result.acc)],
+    ['IR',formatValue(result.ir)],['Z / C',`${result.zero??'X'} / ${result.carry??'X'}`],
+    ['GPIO DATA',formatValue(result.output)],['GPIO DIR',formatValue(result.direction)],
+  ];
+  $('registers').innerHTML=registers.map(([name,value])=>`<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
+  $('gpio-pins').innerHTML=Array.from({length:8},(_,i)=>{
+    const bit=7-i,dir=result.direction===null?'?':(result.direction>>bit)&1?'out':'in';
+    const level=result.pins===null?'X':(result.pins>>bit)&1;
+    return `<span data-level="${level}" data-direction="${dir}" aria-label="GPIO ${bit}, ${dir}, level ${level}"><b></b>${bit} ${dir}</span>`;
+  }).join('');
+  $('sim-state').hidden=false;
+  showMemory();
+  drawGpio(simulation);
+  if(result.status==='halted'){
+    simStatus(`HLT · ${result.cycles} cycles`,'done');
+  }else if(result.status==='invalid_opcode'){
+    simStatus(`CPU stopped on opcode ${formatValue(result.ir)} · ${result.cycles} cycles`,'error');
+  }else{
+    simStatus(`Cycle limit reached · ${result.cycles} cycles`,'done');
+  }
+}
+new ResizeObserver(()=>{if(simulation)drawGpio(simulation);}).observe($('gpio-trace'));
+$('memory-address').addEventListener('input',showMemory);
+$('sim-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(running||R.errs.length||!R.count)return;
+  const image=bytesOut(),submitted=revision;
+  const input=parseInt($('gpio-input').value,16);
+  const options=new URLSearchParams({cycles:$('cycles').value,gpio:'0x'+hex(input)});
+  running=true;
+  $('run-sim').disabled=true;
+  $('sim-state').hidden=true;
+  simulation=null;
+  simStatus(`Loading ${image.length} bytes over UART and running the RTL…`);
+  try{
+    const response=await fetch('/simulate?'+options,{
+      method:'POST',headers:{'Content-Type':'application/octet-stream'},body:image,
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error);
+    if(revision===submitted)showSimulation(result,input);
+    else simStatus('Source changed. Run simulation to update results.');
+  }catch(error){
+    simStatus(location.protocol==='file:'?'Open the studio through python3 simulation/app.py.':error.message,'error');
+  }finally{
+    running=false;
+    $('run-sim').disabled=R.errs.length>0||!R.count;
+  }
+});
+src.addEventListener('input',render);
+src.addEventListener('scroll',()=>$('gut').scrollTop=src.scrollTop);
+src.addEventListener('keydown',e=>{ if(e.key==='Tab'){e.preventDefault();document.execCommand('insertText',false,'        ');}});
+$('ex').onchange=e=>{src.value=EXAMPLES[e.target.value];render();};
+$('pad').onchange=render;
+// instruction chips
+$('chips').innerHTML=Object.keys(OPS).map(k=>`<button class="chip" data-m="${k}"><b>${hex(OPS[k][0])}</b>${k}</button>`).join('')+'<span class="spacer"></span>';
+$('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;
+  const m=b.dataset.m,t=OPS[m][1];src.focus();
+  document.execCommand('insertText',false,'        '+m+(t==='n'?'':t==='i'?' 0':' 0x000')+'\n');};
+
+function save(name,data,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+$('d-bin').onclick=()=>save('program.bin',bytesOut(),'application/octet-stream');
+$('d-mem').onclick=()=>save('program.mem','// AETHERFORGE · tt_um_loisaudemars_8bit_cpu\n'+[...bytesOut()].map(b=>hex(b)).join('\n')+'\n','text/plain');
+$('d-asm').onclick=()=>save('program.asm',src.value,'text/plain');
+$('d-c').onclick=()=>{
+  const b=[...bytesOut()],rows=[];for(let i=0;i<b.length;i+=8)rows.push('  '+b.slice(i,i+8).map(x=>'0x'+hex(x)).join(', '));
+  save('program.h',`// AETHERFORGE · tt_um_loisaudemars_8bit_cpu — load at address 0x000\n#define PROGRAM_LEN ${b.length}\nstatic const unsigned char program[PROGRAM_LEN] = {\n${rows.join(',\n')}\n};\n`,'text/plain');
+};
+$('d-hex').onclick=()=>{
+  const b=bytesOut(),out=[];
+  for(let i=0;i<b.length;i+=16){
+    const ch=[...b.slice(i,i+16)],rec=[ch.length,i>>8,i&255,0,...ch];
+    out.push(':'+rec.map(x=>hex(x)).join('')+hex((-rec.reduce((s,x)=>s+x,0))&255));
+  }
+  out.push(':00000001FF');save('program.hex',out.join('\n')+'\n','text/plain');
+};
+src.value=EXAMPLES[0];render();
+</script>
+</body>
+</html>
