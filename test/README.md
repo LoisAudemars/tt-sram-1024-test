@@ -8,7 +8,7 @@ python3 -m pip install -r requirements.txt
 make -B
 ```
 
-The tests exercise the SRAM host interface across all 1,024 addresses and load and run a CPU program through the Tiny Tapeout pins.
+The tests exercise the SRAM host interface across all 1,024 addresses and run programs loaded through the parallel interface and over UART at 115200 baud with a 50 MHz clock.
 
 ## Gate-level simulation
 

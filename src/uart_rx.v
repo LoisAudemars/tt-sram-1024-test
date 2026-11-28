@@ -17,8 +17,12 @@ module uart_rx #(
 
     // 2-FF synchronizer for the asynchronous rx pin
     reg [1:0] sync;
-    always @(posedge clk) sync <= {sync[0], rx};
     wire rx_s = sync[1];
+    reg rx_prev;
+    always @(posedge clk) begin
+        sync <= {sync[0], rx};
+        rx_prev <= rx_s;
+    end
 
     reg [1:0]  state;
     reg [15:0] cnt;
@@ -34,7 +38,7 @@ module uart_rx #(
             case (state)
                 IDLE: begin
                     cnt <= 0;
-                    if (!rx_s) state <= START;      // falling edge: start bit
+                    if (rx_prev && !rx_s) state <= START;
                 end
 
                 START: begin                        // check middle of start bit
@@ -61,8 +65,10 @@ module uart_rx #(
 
                 STOP: begin
                     if (cnt == CLKS_PER_BIT - 1) begin
-                        data  <= shreg;
-                        valid <= 1'b1;
+                        if (rx_s) begin
+                            data  <= shreg;
+                            valid <= 1'b1;
+                        end
                         state <= IDLE;
                     end else
                         cnt <= cnt + 1;

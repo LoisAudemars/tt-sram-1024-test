@@ -3,11 +3,12 @@
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
 BANKSEL = 1 << 6
 WE = 1 << 7
 START = BANKSEL | WE
+UART_LOAD = START | 1
 
 @cocotb.test()
 async def test_sram(dut):
@@ -266,3 +267,62 @@ async def test_cpu_with_sram(dut):
     assert await read_byte(0x1FF) == 0x10
     assert await read_byte(0x3FE) == 0xA5
     assert await read_byte(0x3FF) == 0x08
+
+
+@cocotb.test()
+async def test_uart_program_load(dut):
+    dut.ena.value = 1
+    dut.rst_n.value = 0
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0x80
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await ClockCycles(dut.clk, 4)
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 1
+    dut.ui_in.value = UART_LOAD
+    await FallingEdge(dut.clk)
+
+    async def send_byte(byte, stop=1):
+        for bit in [0, *((byte >> i) & 1 for i in range(8)), stop]:
+            dut.uio_in.value = bit << 7
+            await Timer(8681, unit="ns")  # 115200 baud, independent of clk
+
+    # A frame with an invalid stop bit must leave the write pointer at zero.
+    await send_byte(0xFF, stop=0)
+    dut.uio_in.value = 0x80
+    await Timer(8681, unit="ns")
+
+    program = [0x10, 0x05, 0x11, 0x03, 0x12, 0xFF, 0x03, 0xFF]
+    for byte in program:
+        await send_byte(byte)
+    await FallingEdge(dut.clk)
+
+    # Check the image through the parallel interface before starting the CPU.
+    for address, byte in enumerate(program):
+        dut.ui_in.value = address
+        await FallingEdge(dut.clk)
+        assert int(dut.uo_out.value) == byte
+
+    dut.ui_in.value = START
+    await FallingEdge(dut.clk)
+    dut.ui_in.value = 1
+    for _ in range(60):
+        await FallingEdge(dut.clk)
+        if int(dut.uo_out.value) & 1:
+            break
+    else:
+        assert False, "CPU did not halt after UART load"
+
+    dut.ui_in.value = 0
+    await FallingEdge(dut.clk)
+    assert int(dut.uo_out.value) == 0x08
+
+    dut.rst_n.value = 0
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 1
+    dut.ui_in.value = BANKSEL
+    dut.uio_in.value = 0xF
+    await FallingEdge(dut.clk)
+    dut.ui_in.value = 0x3F
+    await FallingEdge(dut.clk)
+    assert int(dut.uo_out.value) == 0x08  # STA 0x3FF

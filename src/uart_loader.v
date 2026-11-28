@@ -18,7 +18,7 @@ module uart_loader #(
     wire       rx_valid;
 
     uart_rx #(.CLK_FREQ(CLK_FREQ), .BAUD(BAUD)) u_rx (
-        .clk(clk), .rst(rst), .rx(rx),
+        .clk(clk), .rst(rst || !prog_en), .rx(rx),
         .data(rx_data), .valid(rx_valid)
     );
 

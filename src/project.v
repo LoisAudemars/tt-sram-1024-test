@@ -33,6 +33,10 @@ module tt_um_loisaudemars_8bit_cpu (
   wire       cpu_re, cpu_we, halt, flag_z, flag_c;
   reg        read_ready;
 
+  wire [9:0] uart_addr;
+  wire [7:0] uart_wdata;
+  wire       uart_we, uart_loading;
+
   always @(posedge clk) begin
     if (!rst_n) begin
       addr_high_reg <= 4'b0;
@@ -42,7 +46,7 @@ module tt_um_loisaudemars_8bit_cpu (
       if (!running) begin
         if (start)
           running <= 1'b1;
-        else if (bank_select)
+        else if (bank_select && !uart_loading)
           addr_high_reg <= addr_high_in;
       end
       // The SRAM samples the request on this edge. The CPU consumes DOUT
@@ -53,6 +57,17 @@ module tt_um_loisaudemars_8bit_cpu (
 
   assign uo_out = running ? (ui_in[0] ? {5'b0, flag_c, flag_z, halt} : acc)
                           : sram_rdata;
+
+  uart_loader program_loader (
+      .clk(clk),
+      .rst(!rst_n),
+      .rx(uio_in[7]),
+      .prog_en(!running && (ui_in == 8'hC1)),
+      .mem_addr(uart_addr),
+      .mem_data(uart_wdata),
+      .mem_we(uart_we),
+      .loading(uart_loading)
+  );
 
   cpu_core cpu (
       .clk(clk),
@@ -73,10 +88,10 @@ module tt_um_loisaudemars_8bit_cpu (
   RM_IHPSG13_1P_1024x8_c2_bm_bist sram (
       .A_CLK(clk),
       .A_MEN(rst_n),
-      .A_WEN(running ? cpu_we : (wen && !bank_select)),
-      .A_REN(running ? (cpu_re && !read_ready) : !wen),
-      .A_ADDR(running ? cpu_addr : host_addr),
-      .A_DIN(running ? cpu_wdata : uio_in),
+      .A_WEN(running ? cpu_we : (uart_loading ? uart_we : (wen && !bank_select))),
+      .A_REN(running ? (cpu_re && !read_ready) : (!uart_loading && !wen)),
+      .A_ADDR(running ? cpu_addr : (uart_loading ? uart_addr : host_addr)),
+      .A_DIN(running ? cpu_wdata : (uart_loading ? uart_wdata : uio_in)),
       .A_DLY(1'b1),
       .A_DOUT(sram_rdata),
       .A_BM(8'b11111111),
