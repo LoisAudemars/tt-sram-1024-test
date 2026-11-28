@@ -10,6 +10,7 @@ gc.threshold(10000)
 
 WE = 1 << 7
 BANKSEL = 1 << 6
+PARALLEL_MASK = 0x7F
 
 # to first probe the board/breakout
 DemoboardDetect.probe()
@@ -47,17 +48,18 @@ def read(addr):
     # set rest of addr
     tt.ui_in.value = addr & 0b00111111
     tt.clock_project_once()
-    print(f"read {int(tt.uo_out.value):02x} from {addr:02x}")
-    return int(tt.uo_out.value)
+    data = int(tt.uo_out.value) & PARALLEL_MASK
+    print(f"read low seven bits {data:02x} from {addr:02x}")
+    return data
 
 
 for addr in range(1024):
     data = 0x00
     write(addr, data)
-    assert read(addr) == data
+    assert read(addr) == (data & PARALLEL_MASK)
     data = 0xAA
     write(addr, data)
-    assert read(addr) == data
+    assert read(addr) == (data & PARALLEL_MASK)
     data = 0xFF
     write(addr, data)
-    assert read(addr) == data
+    assert read(addr) == (data & PARALLEL_MASK)

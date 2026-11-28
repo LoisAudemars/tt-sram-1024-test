@@ -3,18 +3,24 @@
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, Timer, ValueChange
 
 BANKSEL = 1 << 6
 WE = 1 << 7
 START = BANKSEL | WE
 UART_LOAD = START | 1
+PARALLEL_MASK = 0x7F
+UART_BIT_NS = 8681  # 115200 baud, independent of clk
+
+
+def parallel_out(dut):
+    return int(dut.uo_out.value[6:0])
 
 
 async def send_uart_byte(dut, byte, stop=1):
     for bit in [0, *((byte >> i) & 1 for i in range(8)), stop]:
         dut.uio_in.value = bit << 7
-        await Timer(8681, unit="ns")  # 115200 baud, independent of clk
+        await Timer(UART_BIT_NS, unit="ns")
 
 
 @cocotb.test()
@@ -59,19 +65,19 @@ async def test_sram(dut):
     dut.ui_in.value = 8
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0x55
+    assert parallel_out(dut) == 0x55
 
     dut.ui_in.value = 9
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0x66
+    assert parallel_out(dut) == 0x66
 
     dut.ui_in.value = 10
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0x77
+    assert parallel_out(dut) == 0x77
 
     dut.ui_in.value = 11
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0x88
+    assert parallel_out(dut) == (0x88 & PARALLEL_MASK)
 
     dut._log.info("write a byte at address 12")
     dut.ui_in.value = WE | 12 
@@ -87,15 +93,15 @@ async def test_sram(dut):
     dut.ui_in.value = 12
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0x99
+    assert parallel_out(dut) == (0x99 & PARALLEL_MASK)
 
     dut.ui_in.value = 10
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xaa
+    assert parallel_out(dut) == (0xaa & PARALLEL_MASK)
 
     dut.ui_in.value = 8
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0x55
+    assert parallel_out(dut) == 0x55
 
     dut._log.info("Switch to bank 3 and write a byte at addresses 10, 11")
     dut.ui_in.value = BANKSEL
@@ -114,7 +120,7 @@ async def test_sram(dut):
     dut.ui_in.value = 10
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xbb
+    assert parallel_out(dut) == (0xbb & PARALLEL_MASK)
 
     dut._log.info("Switch to bank 8 and write a byte at addresses 10, 11")
     dut.ui_in.value = BANKSEL
@@ -137,33 +143,33 @@ async def test_sram(dut):
     dut.ui_in.value = 10
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xaa
+    assert parallel_out(dut) == (0xaa & PARALLEL_MASK)
 
     dut._log.info("Bank select and read back the byte at addresses 11, 10")
     dut.ui_in.value = BANKSEL | 11
     dut.uio_in.value = 3
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xcc
+    assert parallel_out(dut) == (0xcc & PARALLEL_MASK)
 
     dut.ui_in.value = 10
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xbb
+    assert parallel_out(dut) == (0xbb & PARALLEL_MASK)
 
     dut._log.info("Chaning the bank while bank_sel is high and verify the data")
 
     dut.ui_in.value = BANKSEL | 10
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xaa
+    assert parallel_out(dut) == (0xaa & PARALLEL_MASK)
 
     dut.uio_in.value = 3
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xbb
+    assert parallel_out(dut) == (0xbb & PARALLEL_MASK)
 
     dut.uio_in.value = 0
     await ClockCycles(dut.clk, 2)
-    assert int(dut.uo_out.value) == 0xaa
+    assert parallel_out(dut) == (0xaa & PARALLEL_MASK)
 
     dut._log.info("all good!")
 
@@ -178,8 +184,8 @@ async def test_all_sram_addresses(dut):
     await FallingEdge(dut.clk)
     dut.rst_n.value = 1
 
-    # Across both passes every address has a unique pair of bytes.
-    for shift in (0, 8):
+    # Each address has a unique pair of seven-bit readbacks.
+    for shift in (0, 7):
         for write in (True, False):
             for bank in range(16):
                 dut.ui_in.value = BANKSEL
@@ -193,7 +199,7 @@ async def test_all_sram_addresses(dut):
                         dut.uio_in.value = expected
                     await FallingEdge(dut.clk)
                     if not write:
-                        assert int(dut.uo_out.value) == expected, f"SRAM address {address:#05x}"
+                        assert parallel_out(dut) == (expected & PARALLEL_MASK), f"SRAM address {address:#05x}"
 
 
 @cocotb.test()
@@ -221,7 +227,7 @@ async def test_cpu_with_sram(dut):
         await select_bank(address)
         dut.ui_in.value = address & 0x3F
         await FallingEdge(dut.clk)
-        return int(dut.uo_out.value)
+        return parallel_out(dut)
 
     program = {
         0x000: [
@@ -246,24 +252,24 @@ async def test_cpu_with_sram(dut):
             await write_byte(base + offset, byte)
     await write_byte(0x1FE, 0x55)
     assert await read_byte(0x000) == 0x10
-    assert await read_byte(0x200) == 0xA5
+    assert await read_byte(0x200) == (0xA5 & PARALLEL_MASK)
 
     dut.ui_in.value = START
     await FallingEdge(dut.clk)
     dut.ui_in.value = 1
     for _ in range(120):
         await FallingEdge(dut.clk)
-        if int(dut.uo_out.value) & 1:
+        if parallel_out(dut) & 1:
             break
     else:
         assert False, "CPU did not halt"
 
-    assert int(dut.uo_out.value) == 0x01
+    assert parallel_out(dut) == 0x01
     # While halted, this host write must have no effect on the SRAM.
     dut.ui_in.value = WE
     dut.uio_in.value = 0x99
     await FallingEdge(dut.clk)
-    assert int(dut.uo_out.value) == 0xA5
+    assert parallel_out(dut) == (0xA5 & PARALLEL_MASK)
     assert int(dut.uio_oe.value) == 0
 
     dut.rst_n.value = 0
@@ -272,7 +278,7 @@ async def test_cpu_with_sram(dut):
     assert await read_byte(0x000) == 0x10
     assert await read_byte(0x1FE) == 0x55
     assert await read_byte(0x1FF) == 0x10
-    assert await read_byte(0x3FE) == 0xA5
+    assert await read_byte(0x3FE) == (0xA5 & PARALLEL_MASK)
     assert await read_byte(0x3FF) == 0x08
 
 
@@ -300,32 +306,33 @@ async def test_uart_program_load(dut):
     # A frame with an invalid stop bit must leave the write pointer at zero.
     await send_uart_byte(dut, 0xFF, stop=0)
     dut.uio_in.value = 0x80
-    await Timer(8681, unit="ns")
+    await Timer(UART_BIT_NS, unit="ns")
 
     for byte in program:
         await send_uart_byte(dut, byte)
     await FallingEdge(dut.clk)
 
-    # Check the image through the parallel interface before starting the CPU.
+    # Check the seven visible bits of each byte before starting the CPU.
     for address, byte in enumerate(program):
         dut.ui_in.value = address
         await FallingEdge(dut.clk)
-        actual = int(dut.uo_out.value)
-        assert actual == byte, f"UART load at {address:#05x}: expected {byte:#04x}, got {actual:#04x}"
+        actual = parallel_out(dut)
+        expected = byte & PARALLEL_MASK
+        assert actual == expected, f"UART load at {address:#05x}: expected {expected:#04x}, got {actual:#04x}"
 
     dut.ui_in.value = START
     await FallingEdge(dut.clk)
     dut.ui_in.value = 1
     for _ in range(60):
         await FallingEdge(dut.clk)
-        if int(dut.uo_out.value) & 1:
+        if parallel_out(dut) & 1:
             break
     else:
         assert False, "CPU did not halt after UART load"
 
     dut.ui_in.value = 0
     await FallingEdge(dut.clk)
-    assert int(dut.uo_out.value) == 0x08
+    assert parallel_out(dut) == 0x08
 
     dut.rst_n.value = 0
     await FallingEdge(dut.clk)
@@ -335,7 +342,7 @@ async def test_uart_program_load(dut):
     await FallingEdge(dut.clk)
     dut.ui_in.value = 0x3F
     await FallingEdge(dut.clk)
-    assert int(dut.uo_out.value) == 0x08  # STA 0x3FF
+    assert parallel_out(dut) == 0x08  # STA 0x3FF
 
 
 @cocotb.test()
@@ -371,6 +378,8 @@ async def test_uart_gpio_program(dut):
         0x12, 0xFE, 0x03,  # STA 0x3FE
         0x13, 0xF0, 0x00,  # LDA GPIO_DATA
         0x12, 0xFF, 0x03,  # STA 0x3FF
+        0x13, 0xFF, 0x03,  # LDA 0x3FF
+        0x12, 0xF0, 0x00,  # STA GPIO_DATA (observe all eight SRAM bits)
         0x10, 0x01,        # LDI 0x01
         0x12, 0xF0, 0x00,  # STA GPIO_DATA (set bit 0, clear bit 2)
         0x15, 0xF0, 0x00,  # JMP 0x0F0 (execute LDI 0x5A; HLT from SRAM)
@@ -385,22 +394,22 @@ async def test_uart_gpio_program(dut):
     dut.ui_in.value = START
     await FallingEdge(dut.clk)
     dut.ui_in.value = 1
-    saw_first_output = False
-    for _ in range(120):
+    output_values = set()
+    for _ in range(160):
         await FallingEdge(dut.clk)
-        if int(dut.uio_oe.value) == 0x05 and int(dut.uio_out.value) == 0x04:
-            saw_first_output = True
-        if int(dut.uo_out.value) & 1:
+        if int(dut.uio_oe.value) == 0x05:
+            output_values.add(int(dut.uio_out.value))
+        if parallel_out(dut) & 1:
             break
     else:
         assert False, "GPIO program did not halt"
 
-    assert saw_first_output
+    assert {0x04, 0xA4} <= output_values
     assert int(dut.uio_oe.value) == 0x05
     assert int(dut.uio_out.value) == 0x01
     dut.ui_in.value = 0
     await FallingEdge(dut.clk)
-    assert int(dut.uo_out.value) == 0x5A
+    assert parallel_out(dut) == 0x5A
 
     dut.rst_n.value = 0
     await FallingEdge(dut.clk)
@@ -414,4 +423,44 @@ async def test_uart_gpio_program(dut):
     for offset, expected in ((0x3E, 0x05), (0x3F, 0xA4)):
         dut.ui_in.value = offset
         await FallingEdge(dut.clk)
-        assert int(dut.uo_out.value) == expected
+        assert parallel_out(dut) == (expected & PARALLEL_MASK)
+
+
+@cocotb.test(timeout_time=1, timeout_unit="ms")
+async def test_poem_uart(dut):
+    dut.ena.value = 1
+    dut.rst_n.value = 0
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    async def read_tx_byte():
+        while int(dut.uo_out.value[7]):
+            await ValueChange(dut.uo_out)
+        await Timer(3 * UART_BIT_NS // 2, unit="ns")
+        byte = 0
+        for bit in range(8):
+            byte |= int(dut.uo_out.value[7]) << bit
+            await Timer(UART_BIT_NS, unit="ns")
+        assert int(dut.uo_out.value[7]), "UART stop bit must be high"
+        return byte
+
+    await ClockCycles(dut.clk, 2, rising=False)
+    assert int(dut.uo_out.value[7]), "UART must idle high during reset"
+    dut.rst_n.value = 1
+
+    # The poem starts automatically and keeps sending while the host uses SRAM.
+    for address, expected in enumerate(b"L'HY"):
+        dut.ui_in.value = WE | address
+        dut.uio_in.value = 0xA5 + address
+        assert await read_tx_byte() == expected
+
+    dut.ui_in.value = 1
+    await ClockCycles(dut.clk, 2, rising=False)
+    assert parallel_out(dut) == 0x26
+
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 2, rising=False)
+    assert int(dut.uo_out.value[7])
+    dut.rst_n.value = 1
+    assert await read_tx_byte() == ord("L")

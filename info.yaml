@@ -48,7 +48,7 @@ pinout:
   uo[4]: "dout[4]/acc[4]"
   uo[5]: "dout[5]/acc[5]"
   uo[6]: "dout[6]/acc[6]"
-  uo[7]: "dout[7]/acc[7]"
+  uo[7]: "poem_tx"
 
   # Bidirectional pins
   uio[0]: "din[0]/addr[6]/gpio[0]"
