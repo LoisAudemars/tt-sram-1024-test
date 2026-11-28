@@ -13,7 +13,8 @@ module cpu_core (
     output wire       halt,
     output wire [7:0] acc,
     output wire       flag_z,
-    output wire       flag_c
+    output wire       flag_c,
+    output wire       mem_data_access
 );
     wire [7:0] ir;
     wire [9:0] pc;
@@ -24,6 +25,7 @@ module cpu_core (
 
     assign mem_addr = use_operand_addr ? operand_addr : pc;
     assign mem_wdata = acc;
+    assign mem_data_access = use_operand_addr;
 
     // Address operands encode the low byte first, then bits 9:8.
     always @(posedge clk or negedge rst_n) begin

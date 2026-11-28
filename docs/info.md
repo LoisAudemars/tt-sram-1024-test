@@ -15,15 +15,26 @@ The 8-bit accumulator CPU shares a single-port 1024 × 8-bit SRAM between code a
 
 An address operand uses two bytes. The first byte holds bits 7 through 0 and the bottom two bits of the second byte hold bits 9 and 8. Subtraction sets carry when there is no borrow.
 
+### GPIO registers
+
+| Address | Register | `LDA` | `STA` |
+| --- | --- | --- | --- |
+| `0x0F0` | `GPIO_DATA` | Reads the synchronized levels on `uio[7:0]` | Updates the output value for all eight pins |
+| `0x0F1` | `GPIO_DIR` | Reads the direction bits | Sets each pin to input (0) or output (1) |
+
+Reset sets the direction and output value to zero, so all eight pins start as inputs. The GPIO addresses apply to CPU data accesses. Instruction fetches, UART loading and parallel SRAM access still use the full SRAM address range, including those two addresses.
+
 ## How to test
 
-Reset the design by pulsing the clock with `rst_n` low, then release reset. The host can now read and write SRAM. All `uio` pins are inputs.
+Reset the design by pulsing the clock with `rst_n` low, then release reset. The host can now read and write SRAM, with all `uio` pins configured as inputs.
 
 ### Load over UART
 
 1. Drive the project clock at **50 MHz**. Connect the UART adapter's TX to `uio[7]` and connect the grounds.
 2. With the UART line idle high, set `ui_in = 0xC1` and hold it throughout the transfer. Send raw bytes at **115200 baud, 8N1**. For example, send the five bytes `10 05 11 03 FF`. Each loading session starts at SRAM address `0x000` and accepts up to 1,024 bytes.
 3. Wait for the last stop bit to finish, then set `ui_in = 0xC0` for at least one clock cycle to start execution. Set `ui_in = 0x01` to check for halt on `uo_out[0]`, then set `ui_in = 0x00` to read the accumulator. The example leaves `0x08`.
+
+To test GPIO, send `10 01 12 F1 00 10 01 12 F0 00 FF`. After starting the CPU, `uio[0]` is driven high and the other GPIO pins remain inputs. Release external drivers on any pins the program will configure as outputs. This includes the UART adapter's TX on `uio[7]` if the program will use that pin as an output.
 
 ### Load through the parallel pins
 

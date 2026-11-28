@@ -16,8 +16,8 @@ module tt_um_loisaudemars_8bit_cpu (
     input  wire       rst_n     // reset_n - low to reset
 );
 
-  assign uio_oe  = 8'b0;  // All bidirectional IOs are inputs
-  assign uio_out = 8'b0;
+  localparam [9:0] GPIO_DATA_ADDR = 10'h0F0;
+  localparam [9:0] GPIO_DIR_ADDR  = 10'h0F1;
 
   wire       wen = ui_in[7];
   wire       bank_select = ui_in[6];
@@ -31,7 +31,16 @@ module tt_um_loisaudemars_8bit_cpu (
   wire [9:0] cpu_addr;
   wire [7:0] cpu_wdata, acc, sram_rdata;
   wire       cpu_re, cpu_we, halt, flag_z, flag_c;
+  wire       cpu_data_access;
   reg        read_ready;
+  wire       cpu_read = cpu_re && !read_ready;
+
+  wire [7:0] gpio_rdata;
+  wire       gpio_dir = (cpu_addr == GPIO_DIR_ADDR);
+  // Decode GPIO only on explicit CPU data accesses. Program fetches and
+  // both host loaders can still access the SRAM at these addresses.
+  wire       gpio_selected = running && cpu_data_access &&
+                             (gpio_dir || (cpu_addr == GPIO_DATA_ADDR));
 
   wire [9:0] uart_addr;
   wire [7:0] uart_wdata;
@@ -49,9 +58,9 @@ module tt_um_loisaudemars_8bit_cpu (
         else if (bank_select && !uart_loading)
           addr_high_reg <= addr_high_in;
       end
-      // The SRAM samples the request on this edge. The CPU consumes DOUT
-      // on the next edge, when read_ready also prevents a second read.
-      read_ready <= running && cpu_re && !read_ready;
+      // SRAM and GPIO sample the request on this edge. The CPU consumes
+      // the read data on the next edge without issuing a second request.
+      read_ready <= running && cpu_read;
     end
   end
 
@@ -73,7 +82,7 @@ module tt_um_loisaudemars_8bit_cpu (
       .clk(clk),
       .rst_n(rst_n),
       .run_enable(running),
-      .mem_rdata(sram_rdata),
+      .mem_rdata(gpio_selected ? gpio_rdata : sram_rdata),
       .mem_ready(read_ready || cpu_we),
       .mem_addr(cpu_addr),
       .mem_wdata(cpu_wdata),
@@ -82,14 +91,28 @@ module tt_um_loisaudemars_8bit_cpu (
       .halt(halt),
       .acc(acc),
       .flag_z(flag_z),
-      .flag_c(flag_c)
+      .flag_c(flag_c),
+      .mem_data_access(cpu_data_access)
+  );
+
+  gpio_ctrl gpio (
+      .clk(clk),
+      .rst_n(rst_n),
+      .select_dir(gpio_dir),
+      .re(gpio_selected && cpu_read),
+      .we(gpio_selected && cpu_we),
+      .wdata(cpu_wdata),
+      .uio_in(uio_in),
+      .rdata(gpio_rdata),
+      .uio_out(uio_out),
+      .uio_oe(uio_oe)
   );
 
   RM_IHPSG13_1P_1024x8_c2_bm_bist sram (
       .A_CLK(clk),
       .A_MEN(rst_n),
-      .A_WEN(running ? cpu_we : (uart_loading ? uart_we : (wen && !bank_select))),
-      .A_REN(running ? (cpu_re && !read_ready) : (!uart_loading && !wen)),
+      .A_WEN(running ? (cpu_we && !gpio_selected) : (uart_loading ? uart_we : (wen && !bank_select))),
+      .A_REN(running ? (cpu_read && !gpio_selected) : (!uart_loading && !wen)),
       .A_ADDR(running ? cpu_addr : (uart_loading ? uart_addr : host_addr)),
       .A_DIN(running ? cpu_wdata : (uart_loading ? uart_wdata : uio_in)),
       .A_DLY(1'b1),

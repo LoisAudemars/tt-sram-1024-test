@@ -3,7 +3,7 @@ project:
   title:        "8-bit CPU with 1 KiB SRAM"      # Project title
   author:       "Loïs Audemars & Axel Juaneda"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "An 8-bit accumulator CPU with shared SRAM and a UART program loader"      # One line description of what your project does
+  description:  "An 8-bit CPU with shared SRAM, a UART program loader and programmable GPIO"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     50000000 # Clock frequency in Hz
 
@@ -24,6 +24,7 @@ project:
     - "alu.v"
     - "uart_loader.v"
     - "uart_rx.v"
+    - "gpio_ctrl.v"
     - "RM_IHPSG13_1P_1024x8_c2_bm_bist.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
@@ -49,14 +50,14 @@ pinout:
   uo[7]: "dout[7]/acc[7]"
 
   # Bidirectional pins
-  uio[0]: "din[0]/addr[6]"
-  uio[1]: "din[1]/addr[7]"
-  uio[2]: "din[2]/addr[8]"
-  uio[3]: "din[3]/addr[9]"
-  uio[4]: "din[4]"
-  uio[5]: "din[5]"
-  uio[6]: "din[6]"
-  uio[7]: "din[7]/uart_rx"
+  uio[0]: "din[0]/addr[6]/gpio[0]"
+  uio[1]: "din[1]/addr[7]/gpio[1]"
+  uio[2]: "din[2]/addr[8]/gpio[2]"
+  uio[3]: "din[3]/addr[9]/gpio[3]"
+  uio[4]: "din[4]/gpio[4]"
+  uio[5]: "din[5]/gpio[5]"
+  uio[6]: "din[6]/gpio[6]"
+  uio[7]: "din[7]/uart_rx/gpio[7]"
 
 # Do not change!
 yaml_version: 6

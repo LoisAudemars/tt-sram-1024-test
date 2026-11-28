@@ -10,6 +10,13 @@ WE = 1 << 7
 START = BANKSEL | WE
 UART_LOAD = START | 1
 
+
+async def send_uart_byte(dut, byte, stop=1):
+    for bit in [0, *((byte >> i) & 1 for i in range(8)), stop]:
+        dut.uio_in.value = bit << 7
+        await Timer(8681, unit="ns")  # 115200 baud, independent of clk
+
+
 @cocotb.test()
 async def test_sram(dut):
     dut._log.info("start")
@@ -279,29 +286,32 @@ async def test_uart_program_load(dut):
     await ClockCycles(dut.clk, 4)
     await FallingEdge(dut.clk)
     dut.rst_n.value = 1
-    dut.ui_in.value = UART_LOAD
-    await FallingEdge(dut.clk)
 
-    async def send_byte(byte, stop=1):
-        for bit in [0, *((byte >> i) & 1 for i in range(8)), stop]:
-            dut.uio_in.value = bit << 7
-            await Timer(8681, unit="ns")  # 115200 baud, independent of clk
+    program = [0x10, 0x05, 0x11, 0x03, 0x12, 0xFF, 0x03, 0xFF]
+    # SRAM persists across tests. Give every target byte a distinct old value.
+    dut.uio_in.value = 0xA5
+    for address in range(len(program)):
+        dut.ui_in.value = WE | address
+        await FallingEdge(dut.clk)
+
+    dut.ui_in.value = UART_LOAD
+    await ClockCycles(dut.clk, 4, rising=False)
 
     # A frame with an invalid stop bit must leave the write pointer at zero.
-    await send_byte(0xFF, stop=0)
+    await send_uart_byte(dut, 0xFF, stop=0)
     dut.uio_in.value = 0x80
     await Timer(8681, unit="ns")
 
-    program = [0x10, 0x05, 0x11, 0x03, 0x12, 0xFF, 0x03, 0xFF]
     for byte in program:
-        await send_byte(byte)
+        await send_uart_byte(dut, byte)
     await FallingEdge(dut.clk)
 
     # Check the image through the parallel interface before starting the CPU.
     for address, byte in enumerate(program):
         dut.ui_in.value = address
         await FallingEdge(dut.clk)
-        assert int(dut.uo_out.value) == byte
+        actual = int(dut.uo_out.value)
+        assert actual == byte, f"UART load at {address:#05x}: expected {byte:#04x}, got {actual:#04x}"
 
     dut.ui_in.value = START
     await FallingEdge(dut.clk)
@@ -326,3 +336,82 @@ async def test_uart_program_load(dut):
     dut.ui_in.value = 0x3F
     await FallingEdge(dut.clk)
     assert int(dut.uo_out.value) == 0x08  # STA 0x3FF
+
+
+@cocotb.test()
+async def test_uart_gpio_program(dut):
+    dut.ena.value = 1
+    dut.rst_n.value = 0
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await FallingEdge(dut.clk)
+    assert int(dut.uio_oe.value) == 0
+    dut.rst_n.value = 1
+
+    # Seed instructions in SRAM under the GPIO addresses.
+    dut.ui_in.value = BANKSEL
+    dut.uio_in.value = 0x03
+    await FallingEdge(dut.clk)
+    for offset, byte in enumerate((0x10, 0x5A, 0xFF), start=0x30):
+        dut.ui_in.value = WE | offset
+        dut.uio_in.value = byte
+        await FallingEdge(dut.clk)
+
+    dut.ui_in.value = UART_LOAD
+    dut.uio_in.value = 0x80
+    await ClockCycles(dut.clk, 4)
+    await FallingEdge(dut.clk)
+    program = [
+        0x10, 0x05,        # LDI 0x05
+        0x12, 0xF1, 0x00,  # STA GPIO_DIR (output bits 0 and 2)
+        0x10, 0x04,        # LDI 0x04
+        0x12, 0xF0, 0x00,  # STA GPIO_DATA (set bit 2)
+        0x13, 0xF1, 0x00,  # LDA GPIO_DIR
+        0x12, 0xFE, 0x03,  # STA 0x3FE
+        0x13, 0xF0, 0x00,  # LDA GPIO_DATA
+        0x12, 0xFF, 0x03,  # STA 0x3FF
+        0x10, 0x01,        # LDI 0x01
+        0x12, 0xF0, 0x00,  # STA GPIO_DATA (set bit 0, clear bit 2)
+        0x15, 0xF0, 0x00,  # JMP 0x0F0 (execute LDI 0x5A; HLT from SRAM)
+    ]
+    for byte in program:
+        await send_uart_byte(dut, byte)
+    await FallingEdge(dut.clk)
+    assert int(dut.uio_oe.value) == 0
+
+    # Pin samples during GPIO_DATA read: bit 2 driven high, bits 5 and 7 high externally.
+    dut.uio_in.value = 0xA4
+    dut.ui_in.value = START
+    await FallingEdge(dut.clk)
+    dut.ui_in.value = 1
+    saw_first_output = False
+    for _ in range(120):
+        await FallingEdge(dut.clk)
+        if int(dut.uio_oe.value) == 0x05 and int(dut.uio_out.value) == 0x04:
+            saw_first_output = True
+        if int(dut.uo_out.value) & 1:
+            break
+    else:
+        assert False, "GPIO program did not halt"
+
+    assert saw_first_output
+    assert int(dut.uio_oe.value) == 0x05
+    assert int(dut.uio_out.value) == 0x01
+    dut.ui_in.value = 0
+    await FallingEdge(dut.clk)
+    assert int(dut.uo_out.value) == 0x5A
+
+    dut.rst_n.value = 0
+    await FallingEdge(dut.clk)
+    assert int(dut.uio_oe.value) == 0
+    assert int(dut.uio_out.value) == 0
+    dut.rst_n.value = 1
+
+    dut.ui_in.value = BANKSEL
+    dut.uio_in.value = 0xF
+    await FallingEdge(dut.clk)
+    for offset, expected in ((0x3E, 0x05), (0x3F, 0xA4)):
+        dut.ui_in.value = offset
+        await FallingEdge(dut.clk)
+        assert int(dut.uo_out.value) == expected

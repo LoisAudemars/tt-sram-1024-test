@@ -32,8 +32,11 @@ module uart_rx #(
     always @(posedge clk) begin
         valid <= 1'b0;
         if (rst) begin
-            state <= IDLE;
-            cnt   <= 0;
+            state   <= IDLE;
+            cnt     <= 0;
+            bit_idx <= 3'd0;
+            shreg   <= 8'b0;
+            data    <= 8'b0;
         end else begin
             case (state)
                 IDLE: begin
