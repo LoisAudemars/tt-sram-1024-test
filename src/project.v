@@ -5,7 +5,7 @@
 
 `default_nettype none
 
-module tt_um_urish_sram_test (
+module tt_um_loisaudemars_8bit_cpu (
     input  wire [7:0] ui_in,    // Dedicated inputs
     output wire [7:0] uo_out,   // Dedicated outputs
     input  wire [7:0] uio_in,   // IOs: Input path
@@ -24,27 +24,61 @@ module tt_um_urish_sram_test (
   wire [5:0] addr_low = ui_in[5:0];
   reg  [3:0] addr_high_reg;
   wire [3:0] addr_high_in = uio_in[3:0];
-  wire [9:0] addr = {bank_select ? addr_high_in : addr_high_reg, addr_low};
+  wire [9:0] host_addr = {bank_select ? addr_high_in : addr_high_reg, addr_low};
+  wire       start = (ui_in == 8'hC0);
+  reg        running;
+
+  wire [9:0] cpu_addr;
+  wire [7:0] cpu_wdata, acc, sram_rdata;
+  wire       cpu_re, cpu_we, halt, flag_z, flag_c;
+  reg        read_ready;
 
   always @(posedge clk) begin
-    if (~rst_n) begin
-      addr_high_reg <= 0;
+    if (!rst_n) begin
+      addr_high_reg <= 4'b0;
+      running <= 1'b0;
+      read_ready <= 1'b0;
     end else begin
-      if (bank_select) begin
-        addr_high_reg <= addr_high_in;
+      if (!running) begin
+        if (start)
+          running <= 1'b1;
+        else if (bank_select)
+          addr_high_reg <= addr_high_in;
       end
+      // The SRAM samples the request on this edge. The CPU consumes DOUT
+      // on the next edge, when read_ready also prevents a second read.
+      read_ready <= running && cpu_re && !read_ready;
     end
   end
+
+  assign uo_out = running ? (ui_in[0] ? {5'b0, flag_c, flag_z, halt} : acc)
+                          : sram_rdata;
+
+  cpu_core cpu (
+      .clk(clk),
+      .rst_n(rst_n),
+      .run_enable(running),
+      .mem_rdata(sram_rdata),
+      .mem_ready(read_ready || cpu_we),
+      .mem_addr(cpu_addr),
+      .mem_wdata(cpu_wdata),
+      .mem_re(cpu_re),
+      .mem_we(cpu_we),
+      .halt(halt),
+      .acc(acc),
+      .flag_z(flag_z),
+      .flag_c(flag_c)
+  );
 
   RM_IHPSG13_1P_1024x8_c2_bm_bist sram (
       .A_CLK(clk),
       .A_MEN(rst_n),
-      .A_WEN(wen && !bank_select),
-      .A_REN(~wen),
-      .A_ADDR(addr),
-      .A_DIN(uio_in),
+      .A_WEN(running ? cpu_we : (wen && !bank_select)),
+      .A_REN(running ? (cpu_re && !read_ready) : !wen),
+      .A_ADDR(running ? cpu_addr : host_addr),
+      .A_DIN(running ? cpu_wdata : uio_in),
       .A_DLY(1'b1),
-      .A_DOUT(uo_out),
+      .A_DOUT(sram_rdata),
       .A_BM(8'b11111111),
       .A_BIST_CLK(1'b0),
       .A_BIST_EN(1'b0),
@@ -56,4 +90,5 @@ module tt_um_urish_sram_test (
       .A_BIST_BM(8'b0)
   );
 
+  wire _unused = &{ena, 1'b0};
 endmodule

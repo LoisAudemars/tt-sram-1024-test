@@ -1,31 +1,22 @@
-# Sample testbench for a Tiny Tapeout project
+# CPU and SRAM simulation
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
-
-## Setting up
-
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
-
-## How to run
-
-To run the RTL simulation:
+Run these commands from the repository root with Python 3 and Icarus Verilog installed.
 
 ```sh
+cd test
+python3 -m pip install -r requirements.txt
 make -B
 ```
 
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
+The tests exercise the SRAM host interface across all 1,024 addresses and load and run a CPU program through the Tiny Tapeout pins.
 
-Then run:
+## Gate-level simulation
+
+After hardening the design, copy the IHP unpowered netlist into the test directory. Set `PDK_ROOT` to the directory containing `ihp-sg13g2`.
 
 ```sh
+cp ../runs/wokwi/final/nl/tt_um_loisaudemars_8bit_cpu.nl.v gate_level_netlist.v
 make -B GATES=yes
 ```
 
-## How to view the VCD file
-
-```sh
-gtkwave tb.vcd tb.gtkw
-```
+Open the simulation waveform with `gtkwave tb.fst tb.gtkw`.

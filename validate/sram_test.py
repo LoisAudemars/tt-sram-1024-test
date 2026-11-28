@@ -18,9 +18,14 @@ DemoboardDetect.probe()
 tt = DemoBoard.get()
 
 # setup
-tt.shuttle.tt_um_urish_sram_test.enable()
+tt.shuttle.tt_um_loisaudemars_8bit_cpu.enable()
 tt.mode = RPMode.ASIC_RP_CONTROL
+tt.clock_project_stop()
 tt.uio_oe_pico.value = 0xFF
+tt.ui_in.value = 0
+tt.reset_project(True)
+tt.clock_project_once()
+tt.reset_project(False)
 
 
 def write(addr, data):

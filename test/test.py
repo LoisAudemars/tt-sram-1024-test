@@ -3,10 +3,11 @@
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, FallingEdge
 
 BANKSEL = 1 << 6
 WE = 1 << 7
+START = BANKSEL | WE
 
 @cocotb.test()
 async def test_sram(dut):
@@ -157,3 +158,111 @@ async def test_sram(dut):
     assert int(dut.uo_out.value) == 0xaa
 
     dut._log.info("all good!")
+
+
+@cocotb.test()
+async def test_all_sram_addresses(dut):
+    dut.ena.value = 1
+    dut.rst_n.value = 0
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    cocotb.start_soon(Clock(dut.clk, 10, unit="us").start())
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 1
+
+    # Across both passes every address has a unique pair of bytes.
+    for shift in (0, 8):
+        for write in (True, False):
+            for bank in range(16):
+                dut.ui_in.value = BANKSEL
+                dut.uio_in.value = bank
+                await FallingEdge(dut.clk)
+                for offset in range(64):
+                    address = (bank << 6) | offset
+                    expected = (address >> shift) & 0xFF
+                    dut.ui_in.value = offset | (WE if write else 0)
+                    if write:
+                        dut.uio_in.value = expected
+                    await FallingEdge(dut.clk)
+                    if not write:
+                        assert int(dut.uo_out.value) == expected, f"SRAM address {address:#05x}"
+
+
+@cocotb.test()
+async def test_cpu_with_sram(dut):
+    dut.ena.value = 1
+    dut.rst_n.value = 0
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    cocotb.start_soon(Clock(dut.clk, 10, unit="us").start())
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 1
+
+    async def select_bank(address):
+        dut.ui_in.value = BANKSEL
+        dut.uio_in.value = address >> 6
+        await FallingEdge(dut.clk)
+
+    async def write_byte(address, data):
+        await select_bank(address)
+        dut.ui_in.value = WE | (address & 0x3F)
+        dut.uio_in.value = data
+        await FallingEdge(dut.clk)
+
+    async def read_byte(address):
+        await select_bank(address)
+        dut.ui_in.value = address & 0x3F
+        await FallingEdge(dut.clk)
+        return int(dut.uo_out.value)
+
+    program = {
+        0x000: [
+            0x10, 0x05,        # LDI 5
+            0x11, 0x03,        # ADDI 3
+            0x12, 0xFF, 0x03,  # STA 0x3FF
+            0x10, 0x00,        # LDI 0
+            0x13, 0xFF, 0x03,  # LDA 0x3FF
+            0x14, 0x08,        # SUBI 8
+            0x16, 0xFF, 0x01,  # JZ 0x1FF
+            0xFF,              # HLT if the branch is missed
+        ],
+        0x1FF: [
+            0x10, 0xA5,        # LDI 0xA5, with the immediate at 0x200
+            0x12, 0xFE, 0x03,  # STA 0x3FE
+            0x15, 0x00, 0x03,  # JMP 0x300
+        ],
+        0x300: [0xFF],         # HLT
+    }
+    for base, code in program.items():
+        for offset, byte in enumerate(code):
+            await write_byte(base + offset, byte)
+    await write_byte(0x1FE, 0x55)
+    assert await read_byte(0x000) == 0x10
+    assert await read_byte(0x200) == 0xA5
+
+    dut.ui_in.value = START
+    await FallingEdge(dut.clk)
+    dut.ui_in.value = 1
+    for _ in range(120):
+        await FallingEdge(dut.clk)
+        if int(dut.uo_out.value) & 1:
+            break
+    else:
+        assert False, "CPU did not halt"
+
+    assert int(dut.uo_out.value) == 0x01
+    # While halted, this host write must have no effect on the SRAM.
+    dut.ui_in.value = WE
+    dut.uio_in.value = 0x99
+    await FallingEdge(dut.clk)
+    assert int(dut.uo_out.value) == 0xA5
+    assert int(dut.uio_oe.value) == 0
+
+    dut.rst_n.value = 0
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 1
+    assert await read_byte(0x000) == 0x10
+    assert await read_byte(0x1FE) == 0x55
+    assert await read_byte(0x1FF) == 0x10
+    assert await read_byte(0x3FE) == 0xA5
+    assert await read_byte(0x3FF) == 0x08
